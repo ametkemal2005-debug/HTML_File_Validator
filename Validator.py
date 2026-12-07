@@ -1,3 +1,5 @@
+import sys
+
 class Stack:
     def __init__(self):
         self.items=[]
@@ -18,14 +20,23 @@ class Stack:
     def is_empty(self):
         return len(self.items) == 0
 
-stack = Stack()
-stack.push(("div", 1))
-stack.push(("p", 2))
-stack.push(("h1", 3))
+    def read_html_file(file_path):
+        try:
+            with open(file_path, "r", encoding="UTF-8") as file:
+                return file.read()
+        except (OSError, UnicodeError):
+            print("Error: Unable to open or read the file")
+            return None
 
-print(stack.peek())
-print(stack.pop())
-print(stack.peek())
-print(stack.is_empty())
+    if __name__=="__main__":
+        if len(sys.argv) != 2:
+            print( "<file.html> expected")
+        else:
+            html_content= read_html_file(sys.argv[1])
+            
+            if html_content is not None:
+                print("file read successfully!")
+                print(html_content)
+
 
 
