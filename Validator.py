@@ -47,8 +47,8 @@ class Stack:
                 return index
 
         return -1
-    
-    
+     
+   
     def tokenize(html):
         tokens = []
         index = 0
@@ -64,6 +64,7 @@ class Stack:
                     return None, f"Line {start_line}: Unclosed comment"
 
                 comment = html[index:end + 3]
+
                 tokens.append(("COMMENT", comment, start_line))
 
                 line += comment.count("\n")
@@ -71,7 +72,7 @@ class Stack:
 
             elif html[index] == "<":
                 start_line = line
-                end = find_tag_end(html, index)
+                end = find_tag_end(html, index + 1)
 
                 if end == -1:
                     return None, f"Line {start_line}: Unfinished tag"
@@ -82,26 +83,90 @@ class Stack:
                     return None, f"Line {start_line}: Empty tag"
 
                 if raw_tag.lower().startswith("!doctype"):
+                    if raw_tag.lower() != "!doctype html":
+                        return None, f"Line {start_line}: Invalid doctype"
+
                     tokens.append(("DOCTYPE", raw_tag, start_line))
 
                 elif raw_tag.startswith("!"):
                     return None, f"Line {start_line}: Invalid declaration"
 
-                elif raw_tag.startswith("/"):
-                    tag_name = raw_tag[1:].strip().split()[0] if raw_tag[1:].strip() else ""
-
-                    if not tag_name:
-                        return None, f"Line {start_line}: Invalid closing tag"
-
-                    tokens.append(("CLOSE_TAG", tag_name.lower(), start_line))
+                elif raw_tag.startswith("?"):
+                    return None, f"Line {start_line}: Unsupported markup"
 
                 else:
-                    tag_name = raw_tag.split()[0].rstrip("/")
+                    closing = raw_tag.startswith("/")
+                    self_closing = not closing and raw_tag.endswith("/")
 
-                    if not tag_name:
-                        return None, f"Line {start_line}: Invalid opening tag"
+                    if closing:
+                        content = raw_tag[1:].strip()
+                    else:
+                        content = raw_tag[:-1].rstrip() if self_closing else raw_tag
 
-                    tokens.append(("OPEN_TAG", tag_name.lower(), start_line))
+                    if not content:
+                        return None, f"Line {start_line}: Missing tag name"
+
+                    parts = content.split(None, 1)
+                    tag_name = parts[0]
+
+                    if not tag_name[0].isalpha():
+                        return None, f"Line {start_line}: Invalid tag name"
+
+                    if not all(c.isalnum() or c in "-_:" for c in tag_name):
+                        return None, f"Line {start_line}: Invalid tag name"
+
+                    if closing:
+                        if len(parts) > 1:
+                            return None, f"Line {start_line}: Closing tags cannot have attributes"
+
+                        tokens.append(("CLOSE_TAG", tag_name.lower(), start_line))
+
+                    else:
+                        attributes = parts[1] if len(parts) > 1 else ""
+
+                        while attributes:
+                            attributes = attributes.lstrip()
+
+                            if not attributes:
+                                break
+
+                            attr_end = 0
+
+                            while attr_end < len(attributes):
+                                char = attributes[attr_end]
+
+                                if char.isalnum() or char in "-_:":
+                                    attr_end += 1
+                                else:
+                                    break
+
+                            if attr_end == 0:
+                                return None, f"Line {start_line}: Invalid attribute name"
+
+                            attributes = attributes[attr_end:].lstrip()
+
+                            if not attributes.startswith("="):
+                                return None, f"Line {start_line}: Attributes must have quoted values"
+
+                            attributes = attributes[1:].lstrip()
+
+                            if not attributes or attributes[0] not in ("'", '"'):
+                                return None, f"Line {start_line}: Attribute values must be quoted"
+
+                            quote = attributes[0]
+                            attributes = attributes[1:]
+
+                            value_end = attributes.find(quote)
+
+                            if value_end == -1:
+                                return None, f"Line {start_line}: Unfinished attribute value"
+
+                            attributes = attributes[value_end + 1:]
+
+                            if attributes and not attributes[0].isspace():
+                                return None, f"Line {start_line}: Invalid attribute syntax"
+
+                        tokens.append(("OPEN_TAG", tag_name.lower(), start_line, self_closing))
 
                 line += html[index:end + 1].count("\n")
                 index = end + 1
@@ -116,10 +181,10 @@ class Stack:
                 text_content = html[start:index]
 
                 tokens.append(("TEXT", text_content, start_line))
+
                 line += text_content.count("\n")
 
         return tokens, None
-    
 
     def parse_tag(raw_tag, line):
         if len(raw_tag) < 3 or raw_tag[0] != "<" or raw_tag[-1] != ">":
